@@ -99,76 +99,239 @@ graph LR
 
 ## Setup Instructions
 
-### 1. Provision EC2
-- Launch a t3.micro Ubuntu instance
-- Security Group: allow inbound `22` (SSH, your IP only), `8080` (Jenkins, your IP only), `5000` (Flask, open or restricted per your needs), `3306` (MySQL, internal use)
-- Download the `.pem` key pair; on Windows, set permissions with `icacls` instead of `chmod`
+### Part A — AWS EC2 Setup (Detailed)
 
-### 2. Install Docker & Jenkins
+**1. Launch the instance**
+- AWS Console → EC2 → **Launch Instance**
+- Name: `devops-two-tier-app` (or similar)
+- AMI: **Ubuntu Server** (latest LTS)
+- Instance type: **t3.micro** (free-tier eligible; 1 vCPU, 1GB RAM — enough for this project with swap configured, see below)
+- Key pair: create a new one, download the `.pem` file, and store it somewhere safe (e.g., `C:\Users\<you>\devops-project-key.pem` on Windows). You cannot re-download this later.
+- Network settings → **Edit** security group rules manually (see next step) rather than accepting defaults
+
+**2. Configure the Security Group (firewall rules)**
+
+This is the most important step for both usability and security. Add these **inbound rules**:
+
+| Type | Port | Source | Purpose |
+|---|---|---|---|
+| SSH | 22 | My IP only | Terminal access to the server |
+| Custom TCP | 8080 | My IP only | Jenkins web UI |
+| Custom TCP | 5000 | 0.0.0.0/0 (or My IP) | Flask app — open if you want the app publicly reachable |
+| Custom TCP | 3306 | 0.0.0.0/0 (optional) | MySQL — only needed if you want external DB tools to connect; otherwise leave closed since the app talks to MySQL over the internal Docker network |
+
+⚠️ **Tradeoff to know:** Locking 22 and 8080 to "My IP" is the secure choice, but it means services like GitHub webhooks (which need to reach Jenkins from GitHub's own servers) will be blocked. This project deliberately kept things locked down and used manual "Build Now" triggers instead of a webhook — see the [CI/CD Pipeline Flow](#cicd-pipeline-flow) section.
+
+- Your "My IP" can change if your home/office network reassigns IPs — if SSH suddenly stops working, check whether your public IP changed and update the Security Group rule.
+
+**3. Launch and connect**
+- Click **Launch Instance**, wait for it to enter the "Running" state
+- Note the **Public IPv4 address** (this changes every time you **stop/start** the instance — a **reboot** usually keeps the same IP)
+- Connect via SSH (Windows PowerShell / Windows Terminal):
+```powershell
+ssh -i "C:\Users\<you>\devops-project-key.pem" ubuntu@<public-ip>
+```
+- On Windows, if you get a "permissions too open" error for the `.pem` file, use `icacls` instead of `chmod`:
+```powershell
+icacls "C:\Users\<you>\devops-project-key.pem" /inheritance:r /grant:r "%username%:R"
+```
+
+**4. Managing costs**
+- **Stop** the instance (not terminate) when not actively working, to avoid unnecessary compute charges — data on the attached EBS volume persists across stop/start
+- **Terminate** only when you're completely done with the project (this deletes the instance and, depending on settings, the EBS volume)
+- Remember: **stopping/starting changes the public IP** (unless you attach an Elastic IP, which has its own small cost if left unattached) — you'll need to reconnect with the new IP and may need to re-update the Security Group's "My IP" rule if your own IP also changed
+
+---
+
+### Part B — Install Docker & Jenkins on EC2
+
 ```bash
-# Docker
-sudo apt update
+# Update system
+sudo apt update && sudo apt upgrade -y
+
+# Install Docker
 sudo apt install docker.io docker-compose-plugin -y
 sudo usermod -aG docker ubuntu
-sudo usermod -aG docker jenkins
 
-# Jenkins (Java 21 required)
+# Install Java 21 (required by modern Jenkins)
 sudo apt install openjdk-21-jre -y
+
+# Add Jenkins' official repo and install
 curl -fsSL https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key | sudo gpg --dearmor -o /usr/share/keyrings/jenkins-keyring.gpg
 echo "deb [signed-by=/usr/share/keyrings/jenkins-keyring.gpg] https://pkg.jenkins.io/debian-stable binary/" | sudo tee /etc/apt/sources.list.d/jenkins.list
 sudo apt update
 sudo apt install jenkins -y
+
+# Let Jenkins run docker commands
+sudo usermod -aG docker jenkins
+sudo systemctl restart jenkins
 ```
 
-### 3. Configure swap (critical for 1GB RAM instances)
+**Get the Jenkins initial admin password** (needed for first-time setup in the browser):
+```bash
+sudo cat /var/lib/jenkins/secrets/initialAdminPassword
+```
+
+**Access Jenkins in your browser:**
+```
+http://<public-ip>:8080
+```
+- Paste the initial admin password
+- Choose **"Install suggested plugins"**
+- Create your first admin user (username, password, email)
+- Confirm the Jenkins URL (should be `http://<public-ip>:8080/`)
+
+**Configure swap** — critical on a 1GB RAM instance, since Docker builds and Jenkins together can trigger Out-Of-Memory kills without it:
 ```bash
 sudo fallocate -l 512M /swapfile
 sudo chmod 600 /swapfile
 sudo mkswap /swapfile
 sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+free -h   # verify swap shows up
 ```
 
-### 4. Cap Jenkins JVM heap
+**Cap Jenkins' JVM heap** — prevents Jenkins itself from consuming too much RAM:
 ```bash
 sudo systemctl edit jenkins
 ```
-Add:
+In the editor that opens, add these lines in the editable section:
 ```
 [Service]
 Environment="JAVA_OPTS=-Xmx256m"
 ```
+Save and exit, then:
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl restart jenkins
 ```
 
-### 5. Clone repo and set up `.env`
+---
+
+### Part C — Git & GitHub Setup
+
+**1. Configure Git identity on the EC2 instance** (first time only):
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+**2. Create a GitHub Personal Access Token (PAT)** — GitHub no longer accepts your account password for `git push`/`git pull` over HTTPS:
+- GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic) → **Generate new token (classic)**
+- Name it (e.g., `two-tier-app-cicd`), set an expiration, check the **repo** scope
+- **Copy the token immediately** — GitHub shows it only once. Treat it like a password; never paste it into chat, commit it to a file, or share it.
+
+**3. Clone the repo and push code:**
 ```bash
 git clone https://github.com/RUPESHNAIDUMARADANA/two-tier-flask-mysql-cicd.git ~/two-tier-app
+cd ~/two-tier-app
+# ... add/edit files ...
+git add .
+git commit -m "Your commit message"
+git push
+```
+When prompted:
+- **Username:** your GitHub username
+- **Password:** paste the PAT (not your GitHub account password)
+
+**4. If you ever expose a PAT accidentally** (e.g., paste it somewhere public): revoke it immediately in GitHub settings and generate a new one. Update anywhere it's used (local git credential cache, Jenkins credentials) with the new token.
+
+---
+
+### Part D — Set up `.env` and run the app locally (on EC2)
+
+```bash
 cd ~/two-tier-app
 cat > .env << 'EOF'
 DB_ROOT_PASSWORD=<your-password>
 DB_USER=root
 DB_NAME=testdb
 EOF
-```
 
-### 6. Run locally
-```bash
 docker compose up -d
 docker ps
 curl http://localhost:5000/health
 ```
 
-### 7. Configure Jenkins
-- Add credentials: GitHub PAT (`github-credentials`), DB password (`db-root-password`, Secret Text), Gmail SMTP (`gmail-smtp-creds`)
-- Create a Pipeline job → Pipeline script from SCM → point to this repo, branch `main`, script path `Jenkinsfile`
-- Click **Build Now**
+---
+
+### Part E — Configure Jenkins (Detailed)
+
+**1. Add credentials Jenkins will need**
+
+Go to **Manage Jenkins → Credentials → System → Global credentials → Add Credentials** and create each of these:
+
+| Kind | ID | What it stores |
+|---|---|---|
+| Username with password | `github-credentials` | GitHub username + PAT |
+| Secret text | `db-root-password` | MySQL root password |
+| Username with password | `gmail-smtp-creds` | Gmail address + App Password |
+
+**2. Create the Pipeline job**
+- Jenkins home → **New Item**
+- Name: `two-tier-app-pipeline`
+- Type: **Pipeline** → OK
+- In the job config, go to the **Pipeline** section:
+  - Definition: **Pipeline script from SCM**
+  - SCM: **Git**
+  - Repository URL: `https://github.com/RUPESHNAIDUMARADANA/two-tier-flask-mysql-cicd.git`
+  - Credentials: select `github-credentials`
+  - Branch Specifier: `*/main`
+  - Script Path: `Jenkinsfile` (default — this tells Jenkins to read the pipeline definition from a file in your repo, so pipeline changes are version-controlled just like app code)
+- **Save**
+
+**3. Configure email notifications (both plugins, separately)**
+
+Jenkins ships with two independent email systems that must each be configured:
+
+- **Manage Jenkins → System → E-mail Notification** (basic "Mailer" plugin):
+  - SMTP server: `smtp.gmail.com`
+  - Advanced → check "Use SMTP Authentication" → enter Gmail address + App Password → check "Use SSL" → SMTP Port `465`
+  - Use "Test configuration by sending test e-mail" to confirm
+
+- **Manage Jenkins → System → Extended E-mail Notification** (used by the `mail` step in the Jenkinsfile):
+  - SMTP server: `smtp.gmail.com`, Port `465`
+  - Advanced → Credentials: select `gmail-smtp-creds` → check "Use SSL"
+
+- **Manage Jenkins → System → Jenkins Location:**
+  - Jenkins URL: `http://<public-ip>:8080/` (update this any time your EC2 IP changes)
+  - System Admin e-mail address: your Gmail address
+
+**4. Run your first build**
+- Go to the `two-tier-app-pipeline` job → **Build Now**
+- Click the build number → **Console Output** to watch it run live
+- On success, you'll get an email notification and the app will be live at `http://<public-ip>:5000`
 
 ---
 
 ## CI/CD Pipeline Flow
+
+### Git Workflow Used
+
+This project uses a **single-branch (`main`) workflow** — appropriate for a solo learning project, though the same Jenkins setup extends naturally to a multi-branch flow later:
+
+```mermaid
+gitGraph
+    commit id: "Initial commit: Flask app, Dockerfile, docker-compose.yml"
+    commit id: "Add Jenkinsfile for CI/CD pipeline"
+    commit id: "Disable Compose Bake to avoid buildx timeout"
+    commit id: "Reduce memory pressure during builds"
+    commit id: "Force remove old containers before deploy"
+    commit id: "Add email notifications"
+    commit id: "Move DB credentials to .env"
+    commit id: "Generate .env from Jenkins credential"
+    commit id: "Add image versioning for rollback"
+```
+
+**Day-to-day flow:**
+1. Edit files locally on the EC2 instance (or wherever you're working from)
+2. `git add .` → `git commit -m "..."` → `git push`
+3. Go to Jenkins → **Build Now** (manual trigger, by design — see the webhook note above)
+4. Jenkins checks out the exact commit just pushed, builds, deploys, and notifies you by email
+
+**Why manual triggers instead of a webhook:** GitHub webhooks require GitHub's servers to reach Jenkins over the internet on port 8080. Since the Security Group restricts port 8080 to a single trusted IP for security, the webhook is configured but not functional — a deliberate security-over-convenience tradeoff for this project. In a team setting, this would typically be solved with a reverse proxy + IP allowlist for GitHub's webhook IP ranges, or a dedicated CI/CD subnet.
+
+### Pipeline Execution Sequence
 
 ```mermaid
 sequenceDiagram
@@ -262,3 +425,4 @@ docker images | grep two-tier-app-web
 ## Author
 
 Rupesh Naidu Maradana — built as a hands-on DevOps learning project covering the full lifecycle from provisioning to production-style CI/CD.
+scp -i "C:\Users\marad\devops-project-key.pem" "C:\Users\marad\Downloads\README.md" ubuntu@3.238.70.237:~/two-tier-app/
