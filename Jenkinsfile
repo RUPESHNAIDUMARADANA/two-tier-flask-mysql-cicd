@@ -10,7 +10,7 @@ pipeline {
 
         stage('Build') {
             steps {
-                sh 'docker compose build'
+                sh 'COMPOSE_BAKE=false docker compose build'
             }
         }
 
