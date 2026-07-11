@@ -8,16 +8,18 @@ pipeline {
             }
         }
 
-   stage('Build') {
-    steps {
+
+	stage('Build') {
+        steps {
         sh 'docker compose down || true'
         sh 'COMPOSE_BAKE=false docker compose build'
     }
 } 
     
 
-    stage('Deploy') {
-    steps {
+	stage('Deploy') {
+	    steps {
+        sh 'docker rm -f mysql-db flask-app || true'
         sh 'docker compose up -d'
     }
 }
