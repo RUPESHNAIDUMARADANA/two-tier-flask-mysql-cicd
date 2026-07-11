@@ -8,18 +8,19 @@ pipeline {
             }
         }
 
-        stage('Build') {
-            steps {
-                sh 'COMPOSE_BAKE=false docker compose build'
-            }
-        }
+   stage('Build') {
+    steps {
+        sh 'docker compose down || true'
+        sh 'COMPOSE_BAKE=false docker compose build'
+    }
+} 
+    
 
-        stage('Deploy') {
-            steps {
-                sh 'docker compose down'
-                sh 'docker compose up -d'
-            }
-        }
+    stage('Deploy') {
+    steps {
+        sh 'docker compose up -d'
+    }
+}
 
         stage('Health Check') {
             steps {
