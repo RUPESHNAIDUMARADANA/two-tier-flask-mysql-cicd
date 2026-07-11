@@ -422,7 +422,3 @@ docker images | grep two-tier-app-web
 
 ---
 
-## Author
-
-Rupesh Naidu Maradana — built as a hands-on DevOps learning project covering the full lifecycle from provisioning to production-style CI/CD.
-scp -i "C:\Users\marad\devops-project-key.pem" "C:\Users\marad\Downloads\README.md" ubuntu@3.238.70.237:~/two-tier-app/
