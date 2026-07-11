@@ -1,0 +1,49 @@
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: mysql-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: testdb
+    command: --innodb-buffer-pool-size=64M --performance-schema=OFF
+    deploy:
+      resources:
+        limits:
+          memory: 300M
+    ports:
+      - "3306:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    networks:
+      - two-tier-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    container_name: flask-app
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      DB_HOST: db
+      DB_USER: root
+      DB_PASSWORD: rootpassword
+      DB_NAME: testdb
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - two-tier-network
+
+networks:
+  two-tier-network:
+    driver: bridge
+
+volumes:
+  db-data:
