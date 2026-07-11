@@ -32,13 +32,18 @@ pipeline {
         }
     }
 
-    post {
-        success {
-            echo 'Pipeline completed successfully!'
-        }
-        failure {
-            echo 'Pipeline failed!'
-        }
+   post {
+    success {
+        echo 'Pipeline completed successfully!'
+        mail to: 'rupeshnaidu0411@gmail.com',
+             subject: "SUCCESS: Jenkins Build #${env.BUILD_NUMBER} - ${env.JOB_NAME}",
+             body: "Good news! Build #${env.BUILD_NUMBER} for ${env.JOB_NAME} completed successfully.\n\nCheck it out: ${env.BUILD_URL}"
+    }
+    failure {
+        echo 'Pipeline failed!'
+        mail to: 'rupeshnaidu0411@gmail.com',
+             subject: "FAILURE: Jenkins Build #${env.BUILD_NUMBER} - ${env.JOB_NAME}",
+             body: "Build #${env.BUILD_NUMBER} for ${env.JOB_NAME} failed.\n\nCheck the console output: ${env.BUILD_URL}console"
     }
 }
 
