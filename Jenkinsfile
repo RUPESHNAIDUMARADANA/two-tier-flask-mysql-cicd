@@ -10,6 +10,15 @@ pipeline {
 
         stage('Build') {
             steps {
+                withCredentials([string(credentialsId: 'db-root-password', variable: 'DB_ROOT_PASSWORD')]) {
+                    sh '''
+                        cat > .env << EOF2
+DB_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
+DB_USER=root
+DB_NAME=testdb
+EOF2
+                    '''
+                }
                 sh 'docker compose down || true'
                 sh 'COMPOSE_BAKE=false docker compose build'
             }
