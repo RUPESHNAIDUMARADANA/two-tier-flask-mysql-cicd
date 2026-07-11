@@ -25,6 +25,7 @@ services:
 
   web:
     build: .
+    image: two-tier-app-web:${IMAGE_TAG:-latest}
     container_name: flask-app
     restart: unless-stopped
     ports:

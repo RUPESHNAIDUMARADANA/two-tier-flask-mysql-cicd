@@ -1,6 +1,10 @@
 pipeline {
     agent any
 
+    environment {
+        IMAGE_TAG = "${env.BUILD_NUMBER}"
+    }
+
     stages {
         stage('Checkout') {
             steps {
@@ -21,6 +25,7 @@ EOF2
                 }
                 sh 'docker compose down || true'
                 sh 'COMPOSE_BAKE=false docker compose build'
+                sh 'docker tag two-tier-app-web:${IMAGE_TAG} two-tier-app-web:latest'
             }
         }
 
@@ -44,7 +49,7 @@ EOF2
             echo 'Pipeline completed successfully!'
             mail to: 'rupeshnaidu0411@gmail.com',
                  subject: "SUCCESS: Jenkins Build #${env.BUILD_NUMBER} - ${env.JOB_NAME}",
-                 body: "Good news! Build #${env.BUILD_NUMBER} for ${env.JOB_NAME} completed successfully.\n\nCheck it out: ${env.BUILD_URL}"
+                 body: "Good news! Build #${env.BUILD_NUMBER} for ${env.JOB_NAME} completed successfully.\n\nImage tag: two-tier-app-web:${env.BUILD_NUMBER}\n\nCheck it out: ${env.BUILD_URL}"
         }
         failure {
             echo 'Pipeline failed!'
